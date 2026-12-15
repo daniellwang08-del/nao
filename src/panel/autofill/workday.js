@@ -1221,6 +1221,16 @@ async function autoAdvanceWorkday(tabId, profile, resumeFile) {
           return;
         }
         if (recheck && recheck.step === "review") return finishAtReview();
+        // A page-level error the candidate has to handle (e.g. "You must complete the assessment test to continue
+        // with your job application. Take Assessment"): say what Workday asks for.
+        const pageV = await tabSend(tabId, { type: "WD_VALIDATE" }, 0).catch(() => null);
+        const pageErr = String((pageV && pageV.alertText) || "").replace(/^Error-\s*Page Error\s*/i, "");
+        if (/assessment/i.test(pageErr)) {
+          return finishLoop("needs_user", `Workday asks you to complete an assessment before ${label} can continue. Press Take Assessment on the page, finish it, then press Fill again.`);
+        }
+        if (!lastNames.length && /Page Error/i.test((pageV && pageV.alertText) || "") && pageErr) {
+          return finishLoop("needs_user", `Workday stopped on ${label}: ${pageErr.slice(0, 200)}`);
+        }
         return finishLoop(
           "needs_user",
           lastNames.length ? `Couldn't resolve on ${label}: ${lastNames.join(", ")}` : `Couldn't advance past ${label} (no fixable errors detected).`

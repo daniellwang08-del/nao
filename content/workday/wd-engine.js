@@ -256,7 +256,8 @@
         });
       }
     } catch {}
-    return { clean, invalidFields, errorCount: invalidFields.length || alerts.length };
+    const alertText = alerts.map((a) => (a.textContent || "").replace(/\s+/g, " ").trim()).join(" ").slice(0, 400);
+    return { clean, invalidFields, errorCount: invalidFields.length || alerts.length, alertText };
   }
 
   function aborted() {
