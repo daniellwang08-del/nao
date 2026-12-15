@@ -4404,8 +4404,8 @@
     if (!shown) return false;
     if (/\bveteran\b/.test(low) && e.veteran != null) {
       const saysNot = /(^|\b)(i am )?not a (protected )?veteran\b|non-veteran/.test(shown) && !/(identify as|i am) a veteran,? (but|just)/.test(shown);
-      const declines = /do not wish|choose not|decline|prefer not/.test(shown);
-      return e.veteran ? saysNot : !(saysNot || declines);
+      if (shown === "no" || shown === "yes") return (shown === "yes") !== !!e.veteran;
+      return e.veteran ? saysNot || /do not wish|choose not|decline|prefer not/.test(shown) : !saysNot;
     }
     if (/hispanic or latino/.test(low) && e.hispanicLatino != null) {
       return !new RegExp(`^${e.hispanicLatino ? "yes" : "no"}\\b`).test(shown);
