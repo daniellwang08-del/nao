@@ -533,6 +533,7 @@ export async function reachWorkdayForm(tabId, engine, email) {
     }
     // The chooser or Create Account came first (Sign in with email / Sign In pressed): ask again on the next page.
     const keepForgot = wantForgot && res && (res.acted === "toEmailSignIn" || res.acted === "toSignIn");
+    const askedCreate = wantCreate;
     wantSignIn = false;
     wantCreate = false;
     wantForgot = keepForgot;
@@ -588,6 +589,13 @@ export async function reachWorkdayForm(tabId, engine, email) {
       continue;
     }
 
+    // Sign In has no Create Account link on this site: the account exists, so reset its password.
+    if (askedCreate && page === "signIn" && !acted && !triedForgot) {
+      triedForgot = true;
+      wantForgot = true;
+      last = "";
+      continue;
+    }
     if (acted === "toForgot") {
       setAutofill({ loopStatus: WD_STATUS.toForgot });
       last = "";
