@@ -563,6 +563,11 @@
   function gatePage() {
     // Workday's firewall page ("Security Check  Support ID: ...  Client IP: ...") instead of the site.
     if (visibleAid("cloudflare_error")) return "blocked";
+    // A removed posting: the career site's "The page you are looking for doesn't exist." (no Apply button).
+    if (!visibleAid("adventureButton") && !visibleAid("continueButton") && !D.exists(S.AID("applyFlowPage")) &&
+        /the page you are looking for (doesn.t|does not) exist|this job (posting )?is no longer available|job (has been )?(closed|filled)/i.test(((document.body && document.body.innerText) || "").slice(0, 3000))) {
+      return "gone";
+    }
     if (isResetPasswordPage()) return "resetPassword";
     if (isForgotPasswordPage()) return "forgotPassword";
     if (isAccountPage()) {
@@ -575,7 +580,7 @@
     const text = (document.body && document.body.innerText) || "";
     if (GATE_VERIFY_RE.test(text.slice(0, 6000))) return "verifyEmail";
     // Still loading (Apply redirects to /login, which renders slowly behind Workday's loading panel).
-    if (visibleAid("wd-LoadingPanel") || /\/(apply(\/\w+)?|login)\/?$/i.test(location.pathname)) return "loading";
+    if (visibleAid("wd-LoadingPanel") || visibleAid("loading") || /\/(apply(\/\w+)?|login)\/?$/i.test(location.pathname)) return "loading";
     return null;
   }
 

@@ -507,6 +507,7 @@ export async function reachWorkdayForm(tabId, engine, email) {
   let wantForgot = false; // next WD_GATE: open Forgot your password?
   let wantCreate = false; // next WD_GATE: Sign In -> Create Account
   let triedCreate = false;
+  let slowLoads = 0; // extra waits for a page still on Workday's loading screen
   let notReady = 0; // rounds an account page showed no button to press yet // Create Account was pressed (or tried after a failed sign-in)
   let triedSignIn = false;
   let triedForgot = false;
@@ -539,6 +540,14 @@ export async function reachWorkdayForm(tabId, engine, email) {
     wantCreate = false;
     wantForgot = keepForgot;
     if (page === "form") return { ok: true };
+    if (page === "gone") {
+      return fail("This Workday posting no longer exists: the career site says the page is gone, so the job is closed.");
+    }
+    // The site is still loading (some tenants take 30 s or more): keep waiting a while before giving up on it.
+    if (page === "loading" && slowLoads++ < 3) {
+      round--;
+      continue;
+    }
     if (page === "blocked") {
       return fail("Workday's security check blocked this page (it shows \"Security Check\" with a Support ID). Wait a while or try another network, then press Fill again.");
     }
