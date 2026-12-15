@@ -637,6 +637,22 @@
       out.acted = "toEmailSignIn";
       return out;
     }
+    // An unverified account: "Verify your account before you sign in or request a verification email".
+    if (opts.requestVerify && (page === "signIn" || page === "createAccount")) {
+      const link =
+        visibleAid("resendVerificationLink") ||
+        actionButton(/request (a |another )?(new )?verification (e-?mail|link)|resend (the )?(verification|activation)/i) ||
+        D.qa("a, button, [role=button], [role=link]").filter(D.isVisible).find((n) => /request a verification email|resend verification/i.test(n.innerText || ""));
+      if (link) {
+        D.clickEl(link);
+        out.acted = "requestVerify";
+        await D.delay(2000);
+      }
+      try {
+        if (WD.aa) WD.aa("gateStep", { page, acted: out.acted || "requestVerify:no-link", error: error.slice(0, 120) });
+      } catch {}
+      return out;
+    }
     // Sign In opened first and the saved password failed: the account may not exist yet. Create Account tells.
     if (page === "signIn" && opts.toCreate) {
       const link = visibleAid("createAccountLink") || actionButton(/^create account$/i);
