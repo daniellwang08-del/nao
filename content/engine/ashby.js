@@ -142,7 +142,60 @@
     }
   }
 
+  // Ashby's server-side save state, published by ashby-saves.js (page world) on <html data-af-ashby-saves>.
+  function saveState() {
+    try {
+      const raw = document.documentElement.getAttribute("data-af-ashby-saves");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // The question and control of a saved field path (data-field-path on the field entry).
+  function fieldForPath(path) {
+    let entry = null;
+    try {
+      entry = document.querySelector(`[data-field-path="${CSS.escape(String(path))}"]`);
+    } catch {}
+    const title = entry && entry.querySelector(".ashby-application-form-question-title, label");
+    const ctl = entry && entry.querySelector("[data-autofill-cid]");
+    return {
+      path,
+      label: (title && clean(title.innerText).replace(/\s*\*\s*$/, "").slice(0, 200)) || "",
+      cid: (ctl && ctl.getAttribute("data-autofill-cid")) || "",
+    };
+  }
+
+  // Waits until no answer save is in flight (or timeoutMs), then reports what the server did not save.
+  async function waitForSaves(timeoutMs = 60000) {
+    const started = Date.now();
+    let st = saveState();
+    while (st && st.pending > 0 && Date.now() - started < timeoutMs) {
+      await new Promise((r) => setTimeout(r, 400));
+      st = saveState();
+    }
+    if (!st) return { guarded: false, pending: 0, failed: [], rejected: [] };
+    // Answers this fill wrote that the page shows but Ashby's server holds nothing for: its page refused to save
+    // them (a malformed URL, email or phone is kept on screen and never sent).
+    const failedSet = new Set(st.failed || []);
+    const rejected = [];
+    for (const path of st.emptyOnServer || []) {
+      if (failedSet.has(path)) continue;
+      let entry = null;
+      try {
+        entry = document.querySelector(`[data-field-path="${CSS.escape(String(path))}"]`);
+      } catch {}
+      if (!entry || !entry.querySelector("[data-af-written]")) continue;
+      const box = entry.querySelector('input:not([type="radio"]):not([type="checkbox"]):not([type="file"]):not([type="hidden"]), textarea');
+      if (box && clean(box.value)) rejected.push(fieldForPath(path));
+    }
+    return { guarded: true, pending: st.pending, failed: (st.failed || []).map(fieldForPath), rejected, stats: st };
+  }
+
   AF.ashby = {
+    saveState,
+    waitForSaves,
     isAshbyHost,
     isAshbyPage,
     resumeInput,

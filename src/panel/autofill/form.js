@@ -703,6 +703,47 @@ async function uploadAshbyResumeLast(tabId, pending) {
   }
 }
 
+// Ashby submits only the answers its server saved (one save per field, rate-limited per IP), not what the page
+// shows. Wait for the saves still in flight, send the failed ones once more after the limit has had time to reset,
+// and list any answer that still did not save so the user re-enters it before Submit.
+export const ASHBY_UNSAVED_REASON = "Ashby did not save this answer. Re-enter it before you submit.";
+export const ASHBY_REJECTED_REASON = "Ashby did not accept this answer (check its format). Fix it before you submit.";
+
+async function confirmAshbySaves(tabId, ctx) {
+  if (tabId == null) return { failed: [] };
+  setAutofill({ runStatus: "Checking Ashby saved every answer…" });
+  let res = null;
+  try {
+    res = await tabSend(tabId, { type: "AF_ASHBY_SAVES", timeoutMs: 60_000 });
+  } catch {
+    res = null;
+  }
+  if (!res || !res.ok || !res.guarded) return { failed: [] };
+  if (res.failed.length || res.pending) {
+    debugLog("[autofill] Ashby saves not confirmed; retrying:", res);
+    setAutofill({ runStatus: "Ashby is busy, saving your answers again…" });
+    await delay(5000);
+    try {
+      await tabSend(tabId, { type: "AF_ASHBY_RETRY_SAVES" });
+      res = await tabSend(tabId, { type: "AF_ASHBY_SAVES", timeoutMs: 90_000 });
+    } catch {
+      /* keep the first report */
+    }
+  }
+  const failed = (res && res.ok && res.failed) || [];
+  const rejected = (res && res.ok && res.rejected) || [];
+  const report = (f, reason) => {
+    const cid = f.cid || `ashby:${f.path}`;
+    ctx.needsUser = ctx.needsUser.filter((x) => x.cid !== cid);
+    ctx.needsUser.push({ cid, label: f.label || ctx.labelByCid[cid] || "An answer", reason });
+  };
+  for (const f of failed) report(f, ASHBY_UNSAVED_REASON);
+  for (const f of rejected) report(f, ASHBY_REJECTED_REASON);
+  if (failed.length || rejected.length) setAutofill({ needsUser: ctx.needsUser });
+  debugLog("[autofill] Ashby saves:", res && res.stats);
+  return { failed, rejected };
+}
+
 // Give the application tab OS focus so React commit-on-blur / focus handlers run
 // (Workday-proven: side panel keeps document.hasFocus() false on the page).
 async function focusApplicationTab(tabId) {
@@ -908,11 +949,13 @@ async function fillCurrentPage(tabId, eng, ctx, isFirstPage) {
   const attemptedKeys = new Set(); // stable control keys already sent to the LLM (this step)
   let lastSpecs = [];
 
-  // Ashby renders the full application + EEO survey in one panel (no progressive
-  // reveal that needs a second LLM pass). Extra passes re-open location
-  // comboboxes (clearing them) and re-click Yes/No toggles (deselecting them).
+  // Ashby renders the application + EEO survey in one panel, but some questions are follow-ups that appear only
+  // once an earlier answer is written ("Are you on OPT?" Yes -> "Are you eligible for the STEM extension?",
+  // "Were you referred?" Yes -> "Who referred you?"). Left empty, a required one fails the submit. A second pass
+  // runs only when such controls appeared, and writes only those: already-attempted controls (location
+  // comboboxes, Yes/No toggles) are never written twice, which is what used to clear or deselect them.
   const maxPasses =
-    eng && eng.platform === "pinpoint" ? 5 : eng && eng.platform === "ashby" ? 1 : AUTOFILL_MAX_PASSES;
+    eng && eng.platform === "pinpoint" ? 5 : eng && eng.platform === "ashby" ? 2 : AUTOFILL_MAX_PASSES;
   const passDelayMs = eng && eng.platform === "pinpoint" ? 750 : 500;
   const isLever = eng && eng.platform === "lever";
   const isWorkable = eng && eng.platform === "workable";
@@ -1154,6 +1197,15 @@ async function fillCurrentPage(tabId, eng, ctx, isFirstPage) {
     // for anything still unfilled. Avoids a full harvest extract when nothing
     // new appeared (Greenhouse: Hispanic→Race was the last reveal).
     if (pass + 1 >= maxPasses) break;
+    // Ashby reveals a follow-up question only once its parent answer is saved; saves still retrying (rate limit)
+    // would make the peek below miss it.
+    if (isAshby) {
+      try {
+        await tabSend(tabId, { type: "AF_ASHBY_SAVES", timeoutMs: 60_000 });
+      } catch {
+        /* no guard on this page */
+      }
+    }
     await new Promise((r) => setTimeout(r, passDelayMs));
     let stillOpen = await countUnfilledControls(tabId, handles, attemptedKeys);
     // After the first write pass, progressive fields can mount slightly after
@@ -1223,6 +1275,7 @@ async function fillCurrentPage(tabId, eng, ctx, isFirstPage) {
       }
     }
   }
+  if (isAshby) await confirmAshbySaves(tabId, ctx);
   if (eng && eng.platform === "smartrecruiters") {
     try {
       const ticked = await tabSend(tabId, { type: "AF_SR_TICK_CHECKBOXES" });

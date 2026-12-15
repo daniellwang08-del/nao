@@ -463,10 +463,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         // MAIN world first: page-bridge can see React `_valueTracker` / `__reactProps$`
         // that isolated content scripts cannot (Chrome isolated-world boundary).
+        // ashby-saves.js makes Ashby's per-answer saves land (dedupe, pacing, retry on 429); inert elsewhere.
         try {
           await chrome.scripting.executeScript({
             target: { tabId: msg.tabId, allFrames: true },
-            files: ["content/engine/input-values.js", "content/engine/page-bridge.js"],
+            files: ["content/engine/input-values.js", "content/engine/ashby-saves.js", "content/engine/page-bridge.js"],
             world: "MAIN",
           });
         } catch (err) {

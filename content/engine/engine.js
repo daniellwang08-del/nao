@@ -554,7 +554,13 @@
       diag("write", c.cid, "threw", err && err.message);
       ok = false;
     }
-    if (ok) AF.dom.markFilled(root);
+    if (ok) {
+      AF.dom.markFilled(root);
+      // Written by this fill (Ashby's save check compares these with what its server stored).
+      try {
+        root.setAttribute("data-af-written", "1");
+      } catch {}
+    }
     diag("write", c.cid, "->", ok ? "filled" : "skipped");
     return { cid: c.cid, status: ok ? "filled" : "skipped" };
   }

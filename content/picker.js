@@ -2638,6 +2638,22 @@
     // Ashby: upload resume LAST. Ashby parses the file and overwrites
     // name/email/location (product autofill + file.js race note). Text fields
     // must already be committed; the side panel re-applies them after parse.
+    // Ashby keeps answers on its server; report the saves that have not landed (after waiting for in-flight ones).
+    if (msg.type === "AF_ASHBY_SAVES") {
+      if (!(AF.ashby && AF.ashby.waitForSaves)) return false;
+      AF.ashby
+        .waitForSaves(Number(msg.timeoutMs) || 60000)
+        .then((res) => sendResponse({ ok: true, ...res }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    if (msg.type === "AF_ASHBY_RETRY_SAVES") {
+      try {
+        document.dispatchEvent(new CustomEvent("__af_ashby_retry_saves"));
+      } catch {}
+      sendResponse({ ok: true });
+      return false;
+    }
     if (msg.type === "AF_ASHBY_UPLOAD_RESUME") {
       const isAb =
         !!(AF.ashby && AF.ashby.isAshbyPage && AF.ashby.isAshbyPage()) ||

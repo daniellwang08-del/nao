@@ -138,10 +138,17 @@ export function companyLoad(history, runs, now = Date.now()) {
  * A company with a live run waits for it to finish: two runs at once would both
  * pass the server's applied-at-this-company check before either is marked.
  */
+// Platforms filled one job at a time: Ashby rate-limits its per-answer saves per IP, and parallel fills from one
+// browser get most answers rejected (the page still shows them; submit then fails).
+export const ONE_AT_A_TIME = new Set(["ashby"]);
+
 export function nextRunnable(queue, { history, runs, perCompany = 0, now = Date.now() } = {}) {
-  const live = new Set(Object.values(runs || {}).map((r) => companyKey(r.company)).filter(Boolean));
+  const liveRuns = Object.values(runs || {});
+  const live = new Set(liveRuns.map((r) => companyKey(r.company)).filter(Boolean));
+  const busy = new Set(liveRuns.map((r) => r.platform).filter((p) => ONE_AT_A_TIME.has(p)));
   const load = perCompany ? companyLoad(history, runs, now) : null;
   return queue.findIndex((q) => {
+    if (busy.has(q.platform)) return false;
     const k = companyKey(q.company);
     if (!k) return true;
     if (live.has(k)) return false;

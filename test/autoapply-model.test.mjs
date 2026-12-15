@@ -181,3 +181,12 @@ test("the saved site ranking keeps the user's order and adds sites it does not k
   assert.deepEqual(moveSite(["greenhouse", "lever", "ashby"], "greenhouse", -1), ["greenhouse", "lever", "ashby"]);
   assert.deepEqual(moveSite(["greenhouse", "lever", "ashby"], "lever", 5), ["greenhouse", "ashby", "lever"]);
 });
+
+test("nextRunnable fills one Ashby job at a time (Ashby rate-limits answer saves per IP)", () => {
+  const queue = [q("a", 1, 90, { company: "Acme", platform: "ashby" }), q("b", 1, 80, { company: "Beta", platform: "greenhouse" })];
+  const ashbyLive = { live: { company: "Gamma", platform: "ashby" } };
+  assert.equal(nextRunnable(queue, { history: {}, runs: ashbyLive, perCompany: 0, now: NOW }), 1);
+  assert.equal(nextRunnable(queue.slice(0, 1), { history: {}, runs: ashbyLive, perCompany: 0, now: NOW }), -1);
+  const otherLive = { live: { company: "Gamma", platform: "lever" } };
+  assert.equal(nextRunnable(queue, { history: {}, runs: otherLive, perCompany: 0, now: NOW }), 0);
+});
