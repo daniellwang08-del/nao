@@ -471,6 +471,8 @@ async function waitInboxLink(jobUrl, since, stopped, kind = "verify") {
 // Workday says the new password is not allowed (reused, too weak): a fresh one is generated once.
 const WD_PASSWORD_REJECTED = /previous|recent|history|already used|same as|requirement|must (contain|include|be)|too (short|weak)|not (meet|allowed)|invalid password/i;
 
+const WD_NEEDS_RESET = /(need|must|required) to reset your password|click forgot password|password (has )?expired/i;
+
 const WD_STATUS = {
   apply: "Opening the application…",
   applyManually: "Choosing Apply Manually…",
@@ -526,10 +528,14 @@ export async function reachWorkdayForm(tabId, engine, email) {
       if (page && page !== "loading") break;
       await delay(800);
     }
-    const keepForgot = wantForgot && res && res.acted === "toEmailSignIn"; // the chooser came first: ask again
+    // The chooser or Create Account came first (Sign in with email / Sign In pressed): ask again on the next page.
+    const keepForgot = wantForgot && res && (res.acted === "toEmailSignIn" || res.acted === "toSignIn");
     wantSignIn = false;
     wantForgot = keepForgot;
     if (page === "form") return { ok: true };
+    if (page === "blocked") {
+      return fail("Workday's security check blocked this page (it shows \"Security Check\" with a Support ID). Wait a while or try another network, then press Fill again.");
+    }
     if (!page || page === "loading") {
       // Nothing done yet: the step loop reads the page as before. After a click, an unknown page is not the form.
       if (!actedOnce) return { ok: true };
@@ -641,6 +647,15 @@ export async function reachWorkdayForm(tabId, engine, email) {
       continue;
     }
 
+    // Workday requires a reset first ("You need to reset your password due to an administrator request"):
+    // go straight to Forgot your password?
+    if ((page === "signIn" || page === "createAccount") && WD_NEEDS_RESET.test((res && res.error) || "") && !triedForgot) {
+      triedForgot = true;
+      wantForgot = true;
+      last = "";
+      setAutofill({ loopStatus: "Workday asks for a password reset. Resetting it…" });
+      continue;
+    }
     const step = `${page}:${acted}`;
     // Sign In with the saved password failed (an error, or the same page again): reset the password once.
     if (page === "signIn" && acted === "signIn" && (res.error || step === last)) {

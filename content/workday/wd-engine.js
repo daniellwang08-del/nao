@@ -479,6 +479,12 @@
     /(verify|confirm|activate) your (email|e-mail|account)|verification (email|e-mail|link|code)|check your (email|e-mail|inbox)/i;
   const GATE_EXISTS_RE = /already (exists|in use|registered|been used|associated)|account (already )?exists|is already taken/i;
 
+  // Forgot Password confirmation: the reset email is on its way (shown whether or not the account exists).
+  const GATE_RESET_SENT_RE = /(receive|sent|send you) an? (e-?mail|message)|check your (e-?mail|inbox)|instructions to reset/i;
+  // Workday wants a password reset before this account can be used ("...due to an administrator request.
+  // Click Forgot Password to continue.").
+  const GATE_NEEDS_RESET_RE = /(need|must|required) to reset your password|click forgot password|password (has )?expired/i;
+
   function visibleAid(id) {
     return D.qa(S.AID(id)).find(D.isVisible) || null;
   }
@@ -535,6 +541,8 @@
   }
 
   function gatePage() {
+    // Workday's firewall page ("Security Check  Support ID: ...  Client IP: ...") instead of the site.
+    if (visibleAid("cloudflare_error")) return "blocked";
     if (isResetPasswordPage()) return "resetPassword";
     if (isForgotPasswordPage()) return "forgotPassword";
     if (isAccountPage()) {
@@ -546,7 +554,7 @@
     const text = (document.body && document.body.innerText) || "";
     if (GATE_VERIFY_RE.test(text.slice(0, 6000))) return "verifyEmail";
     // Still loading (Apply redirects to /login, which renders slowly behind Workday's loading panel).
-    if (visibleAid("wd-LoadingPanel") || /\/(apply|login)\/?$/i.test(location.pathname)) return "loading";
+    if (visibleAid("wd-LoadingPanel") || /\/(apply(\/\w+)?|login)\/?$/i.test(location.pathname)) return "loading";
     return null;
   }
 
@@ -634,7 +642,9 @@
           D.clickEl(btn);
           out.acted = "requestReset";
           await D.delay(2500);
-          out.error = gateErrorText() || "";
+          // "You will receive an email with instructions..." is Workday's confirmation, not an error.
+          const notice = gateErrorText() || "";
+          out.error = GATE_RESET_SENT_RE.test(notice) ? "" : notice;
         }
       }
       return out;
