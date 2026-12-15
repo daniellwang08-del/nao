@@ -3,13 +3,20 @@
 // and walk multi-page flows (Lever, Workable, SmartRecruiters, iCIMS, ...).
 
 import * as api from "../../api.js";
-import { NEEDS_ACCOUNT_MESSAGE, NO_FORM_MESSAGE, reachApplicationForm } from "../../applyForm.js";
+import {
+  NEEDS_ACCOUNT_MESSAGE,
+  NO_FORM_MESSAGE,
+  REDIRECTED_AWAY_MESSAGE,
+  awaitFormOrGate,
+  postingRedirectedAway,
+  reachApplicationForm,
+} from "../../applyForm.js";
 import { hostOf } from "../../autoapply/platforms.js";
 import { autofillPermissionOrigins, resolveEngine } from "../../engines.js";
 import * as storage from "../../storage.js";
 import * as tabMsg from "../../tab-messaging.js";
 import { completeJob } from "../actions/job.js";
-import { askConfirm, emptyAutofill, setAutofill, setState, state } from "../state.js";
+import { askConfirm, emptyAutofill, setAutofill, setState, state, subscribe } from "../state.js";
 import { getWorkTab } from "../tabs.js";
 import { toast } from "../toast.js";
 import {
@@ -114,18 +121,39 @@ export function checkAppliedAlongside(job = state.job, { retries = RECHECK_TIMES
   return attempt(retries);
 }
 
+const STOP_TOASTS = {
+  hidden: "Stopped. This job is hidden from your list.",
+  applied_company: "Stopped. You already applied at this company.",
+};
+
 async function warnAlreadyApplied(job, check) {
   const which = [job.title, job.company].filter(Boolean).join(" at ");
-  const keep = await askConfirm({
+  const asked = askConfirm({
     title: CHECK_TITLES[check.reason] || "Already applied",
     message: `${which ? `${which}: ` : ""}${check.message || ""} Keep filling this application?`,
     confirmLabel: "Continue",
     cancelLabel: "Stop",
   });
-  if (keep) return;
+  const modal = state.modal;
+  // The question is about THIS job: once the panel moves to another one, close it unanswered. Answering it later
+  // would stop the next job's fill.
+  let unsubscribe = () => {};
+  const movedOn = new Promise((resolve) => {
+    unsubscribe = subscribe((s) => {
+      if (!s.job || s.job.job_id !== job.job_id) resolve("moved");
+    });
+  });
+  const answer = await Promise.race([asked, movedOn]);
+  unsubscribe();
+  if (answer === "moved") {
+    if (state.modal === modal) setState({ modal: null });
+    return;
+  }
+  if (answer) return;
   setState({ modal: null });
+  if (!state.job || state.job.job_id !== job.job_id) return;
   await cancelAutofill();
-  toast("Stopped. You already applied here.");
+  toast(STOP_TOASTS[check.reason] || "Stopped. You already applied here.");
 }
 
 /**
@@ -181,11 +209,23 @@ export async function startAutofill({ tab: targetTab = null, headless = false, r
       if (hop.gone) return fail("This job posting is no longer available (expired, filled or removed).");
       if (hop.consentError) return fail(hop.consentError);
       if (hop.botWall) return fail('This site is showing a "confirm you are human" check. Complete it on the page, then start autofill again.');
-      if (!hop.ready && !(hop.gate && engine.platform === "icims")) {
+      // iCIMS framed in a careers page loads its own document after the outer one: wait for its form or email step
+      // before judging the page (the outer page's "Log in" link otherwise ends the run as an account wall).
+      // The engine of the page Apply landed on: a company careers page (generic) often hands over to its iCIMS portal.
+      const landed = hop.tab.url ? resolveEngine({ snapshot: state.job && state.job.snapshot, pageUrl: hop.tab.url }) : engine;
+      const icimsHere = engine.platform === "icims" || landed.platform === "icims";
+      if (icimsHere && !hop.ready && !hop.gate) {
+        const late = await awaitFormOrGate(hop.tab.id, headless ? 20_000 : 12_000);
+        if (late.gone) return fail("This job posting is no longer available (expired, filled or removed).");
+        if (late.elsewhere) return fail(`This employer takes applications for this job on ${late.elsewhere}, not on its iCIMS page. Apply there.`);
+        if (late.ready) hop.ready = true;
+        if (late.gate) hop.gate = late.gate;
+      }
+      if (!hop.ready && !(hop.gate && icimsHere)) {
         // iCIMS walks its own login and profile steps (prepareIcims writes the
         // portal login), so a page without the form yet is still its to handle.
         // Its "Enter Your Information" email gate is passed by the run itself.
-        const ownSteps = engine.platform === "icims";
+        const ownSteps = icimsHere;
         if (hop.account && !ownSteps) return fail(NEEDS_ACCOUNT_MESSAGE);
         if (hop.steps.length) return fail(`Clicked "${hop.steps[hop.steps.length - 1]}" but no application form opened.`);
         // Custom career pages may hide the form behind an "I accept" terms overlay: accept it,
@@ -198,7 +238,11 @@ export async function startAutofill({ tab: targetTab = null, headless = false, r
           }
         }
         // No form and no Apply button: filling now would fill whatever inputs the page has.
-        if (!ownSteps && !revealed) return fail(NO_FORM_MESSAGE);
+        if (!ownSteps && !revealed) {
+          const jobUrl = state.job && state.job.url;
+          if (jobUrl && hop.tab && postingRedirectedAway(jobUrl, hop.tab.url)) return fail(REDIRECTED_AWAY_MESSAGE);
+          return fail(NO_FORM_MESSAGE);
+        }
       }
       if (hop.steps.length && hostOf(hop.tab.url) !== hostOf(tab.url)) {
         return startAutofill({ tab: hop.tab, headless, reached: true });

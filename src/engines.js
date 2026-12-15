@@ -59,6 +59,10 @@ export function autofillPermissionOrigins(pageUrl, platform) {
       origins.push(u.origin + "/*");
     }
   } catch {}
+  // iCIMS hands returning candidates to its shared login (login.icims.com), which the run fills too.
+  if (platform === "icims" || /(^|\.)icims\.com$/i.test(hostOf(pageUrl) || "")) {
+    origins.push("https://login.icims.com/*");
+  }
   if (platform === "greenhouse" || hasGreenhouseUrlSignals(pageUrl)) {
     origins.push("https://*.greenhouse.io/*");
   }

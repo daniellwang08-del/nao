@@ -306,6 +306,18 @@ export async function getAtsCredential(userId, host) {
   return v && typeof v === "object" && v.password ? v : null;
 }
 
+/** Saved portal logins on any host ending in `suffix` (e.g. "icims.com"), newest first. */
+export async function listAtsCredentials(userId, suffix) {
+  const prefix = atsCredentialKey(userId, "");
+  const all = await LOCAL.get(null);
+  const want = String(suffix || "").toLowerCase();
+  return Object.entries(all || {})
+    .filter(([k, v]) => k.startsWith(prefix) && v && typeof v === "object" && v.password)
+    .map(([, v]) => v)
+    .filter((v) => !want || String(v.host || "").endsWith(want))
+    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+}
+
 export async function saveAtsCredential(userId, host, creds) {
   if (!host || !creds || !creds.password) return null;
   const value = {

@@ -687,3 +687,12 @@ test("reach acts in the frame that holds Apply (the iCIMS job iframe), then stop
   assert.equal(out.ready, false);
   assert.deepEqual(out.steps, ["apply"]);
 });
+
+test("a closed posting that redirects to the job list or company site is recognised", async () => {
+  const { postingRedirectedAway } = await import("../src/applyForm.js");
+  assert.equal(postingRedirectedAway("https://ats.rippling.com/anaconda/jobs/d07a4b9b-bfd5-4cd7-85e9-dcde11f6d5d4", "https://www.anaconda.com/about-us/careers"), true);
+  assert.equal(postingRedirectedAway("https://coventek.bamboohr.com/careers/706", "https://coventek.bamboohr.com/careers"), true);
+  assert.equal(postingRedirectedAway("https://jobs.jobvite.com/amerisavecareers/job/o35FAfw7?x=1", "https://apply.workable.com/amerisave/"), true);
+  assert.equal(postingRedirectedAway("https://internetsociety.bamboohr.com/careers/356", "https://internetsociety.bamboohr.com/careers/356?a=1"), false);
+  assert.equal(postingRedirectedAway("https://careers.example.com/apply", "https://other.example.com/"), false);
+});

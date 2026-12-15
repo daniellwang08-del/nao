@@ -44,6 +44,31 @@ export const ATS_HOST =
 
 // What callers say when the page cannot be filled safely.
 export const NO_FORM_MESSAGE = "Couldn't find the application form on this page. Open it, then try again.";
+export const REDIRECTED_AWAY_MESSAGE =
+  "This posting looks closed: the site sent you to its job list instead of the job. Check it on the employer's site.";
+
+// The posting's own id in a job URL: a UUID, a run of 3+ digits, or a mixed letter-digit token (Jobvite o35FAfw7).
+const POSTING_ID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{3,}|(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{6,})$/i;
+
+/**
+ * Whether the page the tab ended on dropped the posting a job URL pointed at: a closed posting redirects to the
+ * board's job list or the company's site (Rippling, BambooHR, Jobvite). True only when the job URL names a posting id
+ * and the page's URL no longer carries it.
+ */
+export function postingRedirectedAway(jobUrl, pageUrl) {
+  let job;
+  let page;
+  try {
+    job = new URL(jobUrl);
+    page = new URL(pageUrl);
+  } catch {
+    return false;
+  }
+  const ids = job.pathname.split("/").map((p) => decodeURIComponent(p)).filter((p) => POSTING_ID_RE.test(p));
+  if (!ids.length) return false;
+  const here = decodeURIComponent(page.pathname + page.search).toLowerCase();
+  return !ids.some((id) => here.includes(id.toLowerCase()));
+}
 export const NEEDS_ACCOUNT_MESSAGE = "This site wants you to sign in or create an account before applying. Do that, open the application, then try again.";
 
 export function isGoneText(text) {
@@ -258,6 +283,18 @@ export function probeApplyPage(rules, act) {
     /* no getElementById (tests) */
   }
   if (gate) account = false;
+  // An ATS page that only redirects: "Please visit this job on indeed.com to apply." Names the site to use.
+  let elsewhere = null;
+  if (!ready && !gate) {
+    try {
+      const m = /\b(?:please )?(?:visit|view|find) this (?:job|position|posting|role) on ([a-z0-9-]+(?:\.[a-z0-9-]+)+) to apply\b/i.exec(
+        String((document.body && document.body.innerText) || "").replace(/\s+/g, " ").slice(0, 4000),
+      );
+      if (m) elsewhere = m[1].toLowerCase();
+    } catch {
+      /* ignore */
+    }
+  }
   // Jobvite asks for a data-privacy acknowledgement (residence/language policy, then Accept) before its form.
   let consent = null;
   try {
@@ -271,8 +308,17 @@ export function probeApplyPage(rules, act) {
   // Only a page without a form can be a dead posting. Headings and alerts are
   // read in full; body text only on a sparse page, where a description
   // mentioning "applications closed on Friday" cannot be the cause.
+  // A hidden or pixel-sized iframe (ad and analytics tags: Google's conversion frame renders "404. That's an
+  // error.") is never the posting, so it can't report the posting gone or a block page. Applies to anyone who granted
+  // all sites (auto-apply), whose probe runs in every frame.
+  let tinyFrame = false;
+  try {
+    tinyFrame = window.top !== window && (window.innerWidth < 200 || window.innerHeight < 100);
+  } catch {
+    tinyFrame = false;
+  }
   let gone = false;
-  if (!ready && !account && rules.goneText) {
+  if (!ready && !account && !tinyFrame && rules.goneText) {
     const goneRe = new RegExp(rules.goneText);
     const norm = (t) => String(t || "").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
     gone = !!rules.goneUrl && new RegExp(rules.goneUrl, "i").test(String(location.pathname || "") + String(location.search || ""));
@@ -289,6 +335,7 @@ export function probeApplyPage(rules, act) {
   }
   const base = account ? { ready, fields, gone, account } : { ready, fields, gone };
   if (gate) base.gate = gate;
+  if (elsewhere) base.elsewhere = elsewhere;
   if (consent) base.consent = consent;
   // A "confirm you are human" wall (AWS WAF, Cloudflare): never clicked through; the person does it.
   try {
@@ -296,13 +343,14 @@ export function probeApplyPage(rules, act) {
     const head = `${document.title || ""} ${text(document.querySelector("h1") || document.body || document.documentElement).slice(0, 200)}`;
     if (
       !ready &&
+      !tinyFrame &&
       (wallEl ||
         /confirm you('| a)re (a )?human|verify you are human|just a moment\.\.\.|detected suspicious behaviou?r|unusual (behaviou?r|activity|traffic)/i.test(head))
     ) {
       base.botWall = true;
     }
     const bodyText = String((document.body && document.body.innerText) || "").replace(/\s+/g, " ").trim();
-    if (!ready && bodyText.length < 300 && /^(403 forbidden|forbidden|access denied|429 too many requests|request blocked)\b/i.test(bodyText)) {
+    if (!ready && !tinyFrame && bodyText.length < 300 && /^(403 forbidden|forbidden|access denied|429 too many requests|request blocked)\b/i.test(bodyText)) {
       base.httpBlocked = true;
     }
   } catch {
@@ -716,6 +764,26 @@ export async function reachApplicationForm(tabId, opts = {}) {
   }
   if (account && !stuck) return { ready: false, gone: false, account: true, steps, tab };
   return { ready: false, gone: !!tab && (await jobGone(tabId, GONE_WAIT_MS)), steps, tab };
+}
+
+/**
+ * After the Apply hop lands on a page that shows neither a form nor a known gate yet, keep looking for a while: an
+ * ATS framed in a careers page (iCIMS's in_iframe=1 document) loads after the outer page, whose own "Log in" link
+ * otherwise reads as an account wall. Returns { ready } | { gate } | { gone } | { elsewhere } | {} on timeout.
+ */
+export async function awaitFormOrGate(tabId, waitMs = 12_000) {
+  const end = Date.now() + waitMs;
+  for (;;) {
+    const frames = await probe(tabId, false);
+    if (frames.some((f) => f.ready)) return { ready: true };
+    const gated = frames.find((f) => f.gate);
+    if (gated) return { gate: gated.gate };
+    if (frames.some((f) => f.gone)) return { gone: true };
+    const away = frames.find((f) => f.elsewhere);
+    if (away) return { elsewhere: away.elsewhere };
+    if (Date.now() >= end) return {};
+    await sleep(800);
+  }
 }
 
 // Single-page job sites render their "not found" notice a moment after load.

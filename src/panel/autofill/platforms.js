@@ -353,7 +353,88 @@ async function icimsGateState(tabId) {
   return (replies || []).find((r) => r && r.ok && r.gate) || null;
 }
 
+// iCIMS's shared candidate login (login.icims.com, an Auth0 Universal Login page): one account across employers.
+// Fills the email on the identifier page and presses Continue; on the password page, uses a password NAO saved
+// for an iCIMS portal with this email (an account NAO created), once; otherwise the candidate types it.
+// Runs in the page with chrome.scripting (no engine is injected on that origin).
+function icimsSharedLoginStep(email, password, allowPassword, allowPress) {
+  const shown = (el) => !!el && el.offsetParent !== null && !el.disabled;
+  // Auth0's bot check (a captcha widget in the form): the candidate solves it, then presses Continue.
+  const captcha = !!document.querySelector(
+    '[data-captcha-provider], .ulp-captcha-container, iframe[src*="captcha"], iframe[src*="arkoselabs"], iframe[title*="captcha" i]',
+  );
+  const user = document.querySelector('input#username, input[name="username"], input[type="email"]');
+  const pw = document.querySelector('input#password, input[name="password"][type="password"]');
+  const error = Array.from(document.querySelectorAll('[id^="error-element"], .ulp-input-error-message, [role="alert"]'))
+    .filter((e) => e.offsetParent !== null)
+    .map((e) => (e.textContent || "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" ");
+  const setValue = (el, v) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    el.focus();
+    setter.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  // The form's own Continue (Auth0 names it action=default); never a social-login button.
+  const press = (el) => {
+    const form = el && el.form;
+    const btn =
+      form &&
+      (form.querySelector('button[type="submit"][name="action"][value="default"]') ||
+        form.querySelector('button[type="submit"]:not([data-provider]):not([name="connection"])'));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  };
+  if (shown(pw)) {
+    if (error) return { kind: "password", error };
+    if (!allowPassword || !password || captcha) return { kind: "password", pressed: false, captcha };
+    if (shown(user) && !user.value && email) setValue(user, email);
+    if (pw.value) return { kind: "password", pressed: false };
+    setValue(pw, password);
+    return { kind: "password", pressed: press(pw) };
+  }
+  if (shown(user)) {
+    if (error) return { kind: "identifier", error };
+    if (!email) return { kind: "identifier", pressed: false };
+    if (String(user.value || "").trim().toLowerCase() !== email.toLowerCase()) setValue(user, email);
+    if (captcha || !allowPress) return { kind: "identifier", pressed: false, captcha };
+    return { kind: "identifier", pressed: press(user) };
+  }
+  return { kind: "other" };
+}
+
+async function sharedLoginStep(tabId, email, password, allowPassword, allowPress) {
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: icimsSharedLoginStep,
+      args: [email || "", password || "", !!allowPassword, !!allowPress],
+    });
+    return (res && res.result) || null;
+  } catch {
+    return null; // no access to login.icims.com, or the page is navigating
+  }
+}
+
+/** A password NAO saved for an iCIMS portal account with this email, if any. */
+async function savedIcimsPassword(email) {
+  const userId = state.user && state.user.user_id;
+  try {
+    const exact = await storage.getAtsCredential(userId, "login.icims.com");
+    if (exact) return exact.password;
+    const all = await storage.listAtsCredentials(userId, "icims.com");
+    const mine = all.find((c) => !email || !c.login || c.login.toLowerCase() === email.toLowerCase());
+    return mine ? mine.password : "";
+  } catch {
+    return "";
+  }
+}
+
 const GATE_WAIT_MS = 180_000; // room for the candidate to solve an hCaptcha check
+const SIGN_IN_WAIT_MS = 300_000; // room for the candidate to sign in to an existing iCIMS account
 
 /**
  * iCIMS opens every application with "Enter Your Information": the candidate's
@@ -390,19 +471,67 @@ export async function passIcimsEmailGate(tabId, eng, ctx) {
   }
   setAutofill({ fields: [], primaryFrameId: null });
   await delay(1500);
-  const deadline = Date.now() + GATE_WAIT_MS;
+  let deadline = Date.now() + GATE_WAIT_MS;
   let asked = false;
   let pendingSince = 0;
+  let signingIn = false;
+  let savedPassword; // looked up once, when the shared iCIMS login shows
+  let identifierTries = 0;
+  let lastPressAt = 0;
+  let passwordTries = 0;
   while (Date.now() < deadline) {
-    await reinjectEngine(tabId, eng);
-    const gate = await icimsGateState(tabId);
+    // An email that already has an iCIMS candidate account is sent to a password sign-in: the employer's own page,
+    // or iCIMS's shared login (login.icims.com, an origin NAO may not be allowed to read). The password is the
+    // candidate's to type; the run waits for them and carries on once the application opens.
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return { blocked: "The application tab was closed." };
+    const onSharedLogin = /^https:\/\/login\.icims\.com\//i.test(tab.url || "");
+    if (!onSharedLogin) await reinjectEngine(tabId, eng);
+    const gate = onSharedLogin ? null : await icimsGateState(tabId);
     if (!gate) {
       // Past the gate: the application is up (the resume field of the profile step,
-      // or a step of the itinerary). A password sign-in means this email already has
-      // an account with the employer: the candidate signs in themselves.
-      const stage = await icimsStage(tabId);
-      if (stage && stage.signIn) {
-        return { blocked: "This email already has an iCIMS account with this employer. Sign in on the page, then start autofill again." };
+      // or a step of the itinerary).
+      const stage = onSharedLogin ? null : await icimsStage(tabId);
+      if (onSharedLogin || (stage && stage.signIn)) {
+        if (!signingIn) {
+          signingIn = true;
+          deadline = Date.now() + SIGN_IN_WAIT_MS;
+        }
+        let status = "This email already has an iCIMS account. Sign in on the page and autofill continues by itself.";
+        if (onSharedLogin) {
+          if (savedPassword === undefined) savedPassword = await savedIcimsPassword(email);
+          // Each page is pressed a few times at most: a Continue that keeps failing is the candidate's to sort out.
+          // Continue is pressed at most twice, 12s apart: a page that stays put is the candidate's to finish.
+          const mayPress = identifierTries < 2 && Date.now() - lastPressAt > 12_000;
+          const step = await sharedLoginStep(tabId, email, savedPassword, passwordTries < 1, mayPress);
+          if (step && step.captcha) {
+            status = "iCIMS shows a quick check on its sign-in page. Complete it, click Continue, and autofill carries on.";
+          } else if (step && step.kind === "identifier") {
+            if (step.pressed) {
+              identifierTries++;
+              lastPressAt = Date.now();
+            }
+            status =
+              identifierTries >= 2 && !step.pressed && Date.now() - lastPressAt > 12_000
+                ? "Continue on the iCIMS sign-in page did not go through. Click Continue there and autofill carries on."
+                : "Entering your email on the iCIMS sign-in page…";
+          } else if (step && step.kind === "password") {
+            if (step.pressed) {
+              passwordTries++;
+              status = "Signing in to iCIMS with the password NAO saved…";
+              await delay(3000);
+            } else {
+              status = step.error
+                ? `iCIMS did not accept the sign-in (${step.error}). Enter your iCIMS password on the page and autofill continues.`
+                : "Enter your iCIMS password on the page (it is your iCIMS account, not NAO's) and autofill continues by itself.";
+            }
+          } else if (step && step.error) {
+            status = `iCIMS sign-in: ${step.error}`;
+          }
+        }
+        if (state.autofill.runStatus !== status) setAutofill({ runStatus: status });
+        await delay(1500);
+        continue;
       }
       if ((await icimsResumeState(tabId)) || (stage && stage.stepsPresent)) return { passed: true };
     } else if (gate.challenge && !asked) {
@@ -421,6 +550,9 @@ export async function passIcimsEmailGate(tabId, eng, ctx) {
       pendingSince = 0;
     }
     await delay(1500);
+  }
+  if (signingIn) {
+    return { blocked: "This email already has an iCIMS account. Sign in on the page, then start autofill again." };
   }
   return {
     blocked: asked
