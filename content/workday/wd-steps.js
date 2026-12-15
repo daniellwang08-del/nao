@@ -4391,6 +4391,28 @@
     return null;
   }
 
+  // A value already on the page (a saved draft, or Workday's copy from an earlier application) that contradicts
+  // what the profile says for a self-identification answer: fill it again instead of keeping it.
+  function filledConflictsWithProfile(container, label, profile) {
+    const e = (profile && profile.eeo) || {};
+    const low = String(label || "").toLowerCase();
+    const trig = listboxTrigger(container);
+    const shown = D.norm(trig ? selectDisplayValue(trig) || triggerCurrentValue(trig) || "" : "");
+    if (!shown) return false;
+    if (/\bveteran\b/.test(low) && e.veteran != null) {
+      const saysNot = /(^|\b)(i am )?not a (protected )?veteran\b|non-veteran/.test(shown) && !/(identify as|i am) a veteran,? (but|just)/.test(shown);
+      const declines = /do not wish|choose not|decline|prefer not/.test(shown);
+      return e.veteran ? saysNot : !(saysNot || declines);
+    }
+    if (/hispanic or latino/.test(low) && e.hispanicLatino != null) {
+      return !new RegExp(`^${e.hispanicLatino ? "yes" : "no"}\\b`).test(shown);
+    }
+    if (/\bgender\b|\bsex\b/.test(low) && e.gender && !/orientation/.test(low)) {
+      return !new RegExp(`^${D.norm(e.gender).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(shown);
+    }
+    return false;
+  }
+
   // Profile fact to hint the LLM (country, phone type, how-did-you-hear, …).
   // Screening Yes/No is NOT invented here, the model picks from live options.
   function profileWantForField(key, label, profile, valueByKey) {
@@ -4931,7 +4953,7 @@
           skipLog("onlyInvalid-mismatch");
           continue;
         }
-      } else if (fieldIsFilled(c)) {
+      } else if (fieldIsFilled(c) && !filledConflictsWithProfile(c, label, profile)) {
         skipLog("fieldIsFilled", {
           committed: fieldHasCommittedValue(c),
           ariaInvalid: !!c.querySelector('[aria-invalid="true"]'),
