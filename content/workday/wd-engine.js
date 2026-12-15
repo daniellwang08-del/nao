@@ -616,6 +616,15 @@
       out.acted = "toEmailSignIn";
       return out;
     }
+    // Sign In opened first and the saved password failed: the account may not exist yet. Create Account tells.
+    if (page === "signIn" && opts.toCreate) {
+      const link = visibleAid("createAccountLink") || actionButton(/^create account$/i);
+      if (link) {
+        D.clickEl(link);
+        out.acted = "toCreate";
+      }
+      return out;
+    }
     if (page === "createAccount" && opts.toSignIn && visibleAid("signInLink")) {
       D.clickEl(visibleAid("signInLink"));
       out.acted = "toSignIn";

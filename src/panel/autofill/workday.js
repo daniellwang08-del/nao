@@ -504,6 +504,8 @@ export async function reachWorkdayForm(tabId, engine, email) {
   let reloaded = false;
   let wantSignIn = false; // next WD_GATE: switch Create Account to Sign In
   let wantForgot = false; // next WD_GATE: open Forgot your password?
+  let wantCreate = false; // next WD_GATE: Sign In -> Create Account
+  let triedCreate = false; // Create Account was pressed (or tried after a failed sign-in)
   let triedSignIn = false;
   let triedForgot = false;
   let resetDone = false;
@@ -518,7 +520,7 @@ export async function reachWorkdayForm(tabId, engine, email) {
     let res = null;
     // Workday renders the posting and the account form a moment after load; the sign-in page after Apply is slow.
     for (let i = 0; i < 30 && !stopped(); i++) {
-      res = await tabSend(tabId, { type: "WD_GATE", creds, toSignIn: wantSignIn, forgot: wantForgot }, 0).catch(() => null);
+      res = await tabSend(tabId, { type: "WD_GATE", creds, toSignIn: wantSignIn, forgot: wantForgot, toCreate: wantCreate }, 0).catch(() => null);
       if (!res) {
         // No answer: the page navigated after the engine was injected. Inject it into the new page.
         await waitTabSettled(tabId);
@@ -531,6 +533,7 @@ export async function reachWorkdayForm(tabId, engine, email) {
     // The chooser or Create Account came first (Sign in with email / Sign In pressed): ask again on the next page.
     const keepForgot = wantForgot && res && (res.acted === "toEmailSignIn" || res.acted === "toSignIn");
     wantSignIn = false;
+    wantCreate = false;
     wantForgot = keepForgot;
     if (page === "form") return { ok: true };
     if (page === "blocked") {
@@ -659,6 +662,15 @@ export async function reachWorkdayForm(tabId, engine, email) {
     const step = `${page}:${acted}`;
     // Sign In with the saved password failed (an error, or the same page again): reset the password once.
     if (page === "signIn" && acted === "signIn" && (res.error || step === last)) {
+      // No account on this site yet (Sign In opened first): create it. If it exists, Workday says so and the
+      // next failed sign-in resets the password. A reset email is never sent for an account that does not exist.
+      if (!triedCreate) {
+        triedCreate = true;
+        wantCreate = true;
+        last = "";
+        setAutofill({ loopStatus: WD_STATUS.create });
+        continue;
+      }
       if (!triedForgot) {
         triedForgot = true;
         wantForgot = true;
@@ -682,6 +694,7 @@ export async function reachWorkdayForm(tabId, engine, email) {
         page === "signIn" ? "Workday did not accept the sign-in." : page === "createAccount" ? "Workday did not create the account." : "Could not open the Workday application.";
       return fail(`${what}${why} Finish this page yourself, then press Fill again.`);
     }
+    if (acted === "create") triedCreate = true;
     last = step;
     actedOnce = true;
     setAutofill({ loopStatus: WD_STATUS[acted] || "Opening the application…" });
