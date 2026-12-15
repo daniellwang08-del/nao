@@ -2003,8 +2003,10 @@
         (/protected veteran/.test(t) && /identify|belong|one or more/.test(t))) &&
       !/not a protected|but not a protected|non-veteran|not a veteran/.test(t) &&
       !isDecline(t);
+    // "I identify as a veteran, just not a protected veteran" (Baker Tilly): a veteran, so never the answer for a
+    // non-veteran even though it contains "not a protected veteran".
     const isNotProtectedButVeteran = (t) =>
-      /military veteran.*not a protected|not a protected veteran listed|veteran, but not a protected/.test(t);
+      /military veteran.*not a protected|not a protected veteran listed|veteran,? (but|just) not a protected|(identify as|i am) a veteran\b/.test(t);
     const isExplicitNotVeteran = (t) =>
       (/i am not a (protected )?veteran|not a protected veteran|i am not a veteran|non-veteran|i am not a u\.?\s*s\.?\s*military veteran/.test(t) ||
         (/^no\b/.test(t) && /veteran/.test(t))) &&
@@ -2017,6 +2019,7 @@
       return hit ? hit.raw : null;
     }
     const notVet =
+      norms.find((x) => /^(i am )?not a veteran\.?$|^i am not a (u\.?\s*s\.?\s*)?(military )?veteran\b|^non-veteran/.test(x.t)) ||
       norms.find((x) => isExplicitNotVeteran(x.t)) ||
       norms.find((x) => isDecline(x.t)) ||
       norms.find((x) => isNotProtectedButVeteran(x.t));
@@ -5559,7 +5562,10 @@
     // Track every plain-listbox pick so we can verify + re-commit them AFTER the
     // whole pass (see the durability sweep below Phase 4).
     const listboxApplied = [];
-    for (const t of targets) {
+    // Date questions last: later listbox picks re-render the questionnaire and Workday then saved an earlier
+    // date as empty ("What is your desired start date? ... is required") although its digits still showed.
+    const ordered = [...targets.filter((t) => !isDateContainer(t.container)), ...targets.filter((t) => isDateContainer(t.container))];
+    for (const t of ordered) {
       throwIfAborted();
       const labelHead = String(t.label || t.key || "").slice(0, 80);
       // Already applied in phase 3a.
@@ -5727,9 +5733,15 @@
       const multi = t.container.querySelector('[data-automation-id="multiSelectContainer"]');
       try {
         if (trigger && !multi) {
-          const choice =
+          let choice =
             resolvePortalChoice(value, t.portalOptions || []) ||
             value;
+          // Veteran status is known from the profile: the deterministic pick wins over the model's answer.
+          if (/veteran/i.test(String(t.label || t.key || "")) && (t.want === "veteran" || t.want === "not a veteran")) {
+            const texts = (t.portalOptions || []).map((o) => (o && (o.text || o.label)) || String(o || ""));
+            const pick = pickVeteranOptionText(t.want === "veteran", texts);
+            if (pick) choice = resolvePortalChoice(pick, t.portalOptions || []) || pick;
+          }
           ok = await applyListboxPortal(trigger, choice, t.portalOptions || []);
           listboxApplied.push({
             trigger,

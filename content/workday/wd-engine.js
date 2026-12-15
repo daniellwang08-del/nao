@@ -549,7 +549,8 @@
       return visibleAid("verifyPassword") || visibleAid("createAccountSubmitButton") ? "createAccount" : "signIn";
     }
     if (visibleAid("applyManually")) return "chooser";
-    if (visibleAid("adventureButton") && !D.exists(S.AID("applyFlowPage"))) return "posting";
+    // Apply, or "Continue Application" when this candidate already started one (a saved draft).
+    if ((visibleAid("adventureButton") || visibleAid("continueButton")) && !D.exists(S.AID("applyFlowPage"))) return "posting";
     if (detectStep()) return "form";
     const text = (document.body && document.body.innerText) || "";
     if (GATE_VERIFY_RE.test(text.slice(0, 6000))) return "verifyEmail";
@@ -674,8 +675,14 @@
       return out;
     }
     if (page === "posting") {
-      D.clickEl(visibleAid("adventureButton"));
+      const resume = visibleAid("continueButton");
+      D.clickEl(resume || visibleAid("adventureButton"));
       out.acted = "apply";
+      if (resume) {
+        // The draft opens at its saved step: no Apply Manually chooser follows.
+        await D.delay(2500);
+        return out;
+      }
       await D.waitFor(S.AID("applyManually"), 6000).catch(() => null);
     } else if (page === "chooser") {
       D.clickEl(visibleAid("applyManually"));
