@@ -506,7 +506,8 @@ export async function reachWorkdayForm(tabId, engine, email) {
   let wantSignIn = false; // next WD_GATE: switch Create Account to Sign In
   let wantForgot = false; // next WD_GATE: open Forgot your password?
   let wantCreate = false; // next WD_GATE: Sign In -> Create Account
-  let triedCreate = false; // Create Account was pressed (or tried after a failed sign-in)
+  let triedCreate = false;
+  let notReady = 0; // rounds an account page showed no button to press yet // Create Account was pressed (or tried after a failed sign-in)
   let triedSignIn = false;
   let triedForgot = false;
   let resetDone = false;
@@ -589,6 +590,12 @@ export async function reachWorkdayForm(tabId, engine, email) {
       continue;
     }
 
+    // The account form is still rendering (no button to press yet): look again shortly.
+    if ((page === "signIn" || page === "createAccount") && creds && !acted && !askedCreate && notReady++ < 6) {
+      round--;
+      await delay(1500);
+      continue;
+    }
     // Sign In has no Create Account link on this site: the account exists, so reset its password.
     if (askedCreate && page === "signIn" && !acted && !triedForgot) {
       triedForgot = true;
