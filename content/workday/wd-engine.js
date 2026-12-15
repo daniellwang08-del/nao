@@ -220,6 +220,26 @@
     // and only count it as an error when it actually reads like one.
     const alerts = [...document.querySelectorAll('[role="alert"], [data-automation-id*="error" i], [data-automation-id="errorMessage"]')]
       .filter((n) => D.isVisible(n) && /\b(error|required|must|invalid)\b/i.test(n.textContent || ""));
+    // The summary names fields Workday rejected without marking them aria-invalid (a date that shows digits but
+    // saved empty): "Error-What is your desired start date?The field ... is required". Map those names back to
+    // their fields so the recovery pass refills them instead of giving up.
+    const norm = (t) => String(t || "").replace(/\*/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const named = alerts
+      .map((a) => /Error-\s*(.+?)(?:The field\b|$)/i.exec((a.textContent || "").replace(/\s+/g, " ")))
+      .filter(Boolean)
+      .map((m) => norm(m[1]))
+      .filter((t) => t.length > 3);
+    if (named.length) {
+      for (const ff of document.querySelectorAll('[data-automation-id^="formField-"]')) {
+        const key = ff.getAttribute("data-automation-id");
+        if (seen.has(key) || !D.isVisible(ff)) continue;
+        const label = S.fieldLabel ? S.fieldLabel(ff) : "";
+        const l = norm(label);
+        if (!l || !named.some((n) => n === l || n.startsWith(l) || l.startsWith(n))) continue;
+        seen.add(key);
+        invalidFields.push({ key: key.replace(/^formField-/, ""), label });
+      }
+    }
     const clean = invalidFields.length === 0 && alerts.length === 0;
     const step = detectStep();
     try {
