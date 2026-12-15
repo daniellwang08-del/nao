@@ -605,6 +605,20 @@
     return `${mm}/${dd}/${d.getFullYear()}`;
   }
 
+  // "When can you start?" / desired start / availability date: never today (Workday's clock may already be on
+  // the next day, and nobody starts the day they apply). The server sends the candidate's earliest start date.
+  function isStartDateLabel(label) {
+    return /\bstart\b|availab|begin (work|employment)|join|commence|report to work/i.test(String(label || "")) &&
+      !/sign|signature|today/i.test(String(label || ""));
+  }
+
+  function earliestStartDate(profile) {
+    const v = String((profile && profile.earliestStartDate) || "");
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) return v;
+    const d = new Date(Date.now() + 14 * 86400000);
+    return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}/${d.getFullYear()}`;
+  }
+
   // Best label match among a set of grouped inputs (radio OR a one-of checkbox
   // group). Same precedence as pickOption: exact > option-contains-want (shortest)
   // > want-contains-option (longest). Returns the matching input or null.
@@ -4133,6 +4147,24 @@
       if (day && dd) setSection(day, parseInt(dd, 10));
       if (year && yyyy) setSection(year, yyyy);
     };
+    // A date that already shows a value (a draft, or one Workday lost when the questionnaire re-rendered for a
+    // follow-up question) ignores the same digits typed again: no change, so the form keeps it empty and Save
+    // says "required". Clear every section and commit that first, then type the date.
+    if (els.some((el) => String(el.value || "").trim() !== "")) {
+      const clearAll = () => {
+        for (const el of els) {
+          try {
+            el.focus({ preventScroll: true });
+          } catch {}
+          for (let i = 0; i < 4; i++) fireKey(el, "Backspace", "Backspace", 8);
+          setReactValue(el, "");
+          el.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      };
+      commitControlledInputs(clearAll, els);
+      await D.delay(150);
+    }
     await deferOrCommit(applyValue, els);
     return true;
   }
@@ -4402,7 +4434,7 @@
     const trig = listboxTrigger(container);
     const shown = D.norm(trig ? selectDisplayValue(trig) || triggerCurrentValue(trig) || "" : "");
     if (!shown) return false;
-    if (/\bveteran\b/.test(low) && e.veteran != null) {
+    if (/\bveterans?\b/.test(low) && e.veteran != null) {
       const saysNot = /(^|\b)(i am )?not a (protected )?veteran\b|non-veteran/.test(shown) && !/(identify as|i am) a veteran,? (but|just)/.test(shown);
       if (shown === "no" || shown === "yes") return (shown === "yes") !== !!e.veteran;
       return e.veteran ? saysNot || /do not wish|choose not|decline|prefer not/.test(shown) : !saysNot;
@@ -4442,7 +4474,7 @@
     if (/\bgender\b|\bsex\b/.test(low) && e.gender) return String(e.gender);
     if (/sexual orientation|lgbtq/.test(low)) return String(e.sexualOrientation || "I don't wish to answer");
     if (/what is your race|race\/ethnicity|ethnicity|\brace\b/.test(low) && e.ethnicity) return String(e.ethnicity);
-    if (/\bveteran\b/.test(low) && e.veteran != null) return e.veteran ? "veteran" : "not a veteran";
+    if ((/\bveterans?\b/.test(low) || /veteranstatus/i.test(key || "")) && e.veteran != null) return e.veteran ? "veteran" : "not a veteran";
     if (isSkillsField(key, label) && Array.isArray(profile && profile.skills) && profile.skills.length) {
       return profile.skills.slice(0, 40).join(", ");
     }
@@ -5056,7 +5088,7 @@
         value = nationalPhoneDigits(value != null ? value : want);
       }
       if ((value === undefined || value === null || value === "") && isDateContainer(c)) {
-        value = todayDate();
+        value = isStartDateLabel(label) ? earliestStartDate(profile) : todayDate();
       }
       // Collect every text field (required or optional). The LLM leaves value
       // empty only when unanswerable or a negative conditional follow-up.
