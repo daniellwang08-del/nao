@@ -471,6 +471,7 @@ async function waitInboxLink(jobUrl, since, stopped, kind = "verify") {
 // Workday says the new password is not allowed (reused, too weak): a fresh one is generated once.
 const WD_PASSWORD_REJECTED = /previous|recent|history|already used|same as|requirement|must (contain|include|be)|too (short|weak)|not (meet|allowed)|invalid password/i;
 
+const WD_UNVERIFIED = /verify your (account|e-?mail)|email has been sent to you|activate your account|account (is )?not (yet )?(verified|activated)/i;
 const WD_NEEDS_RESET = /(need|must|required) to reset your password|click forgot password|password (has )?expired/i;
 
 const WD_STATUS = {
@@ -657,6 +658,22 @@ export async function reachWorkdayForm(tabId, engine, email) {
       wantForgot = true;
       last = "";
       setAutofill({ loopStatus: "Workday asks for a password reset. Resetting it…" });
+      continue;
+    }
+    // Sign In on an account that was never activated: Workday emails a fresh verification link instead
+    // ("An email has been sent to you. Please verify your account."). Open that link, then sign in again.
+    if (page === "signIn" && WD_UNVERIFIED.test((res && res.error) || "")) {
+      if (verified) return fail("Workday still asks to verify the email after its link was opened. Sign in on this page, then press Fill again.");
+      const link = await waitInboxLink(jobUrl, Date.now() / 1000 - 30, stopped, "verify");
+      if (stopped()) return { ok: false, stopped: true };
+      if (!link.url) {
+        return fail(`Workday says it emailed a verification link to ${email}, but it has not reached your connected inbox. Check spam, open the link, then press Fill again.`);
+      }
+      verified = true;
+      setAutofill({ loopStatus: "Verifying your Workday account…" });
+      await chrome.tabs.update(tabId, { url: link.url }).catch(() => null);
+      await delay(3000);
+      last = "";
       continue;
     }
     const step = `${page}:${acted}`;

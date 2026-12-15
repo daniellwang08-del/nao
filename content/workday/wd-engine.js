@@ -644,6 +644,9 @@
         D.clickEl(link);
         out.acted = "toCreate";
       }
+      try {
+        if (WD.aa) WD.aa("gateStep", { page, acted: out.acted || "toCreate:no-link", error: error.slice(0, 120) });
+      } catch {}
       return out;
     }
     if (page === "createAccount" && opts.toSignIn && visibleAid("signInLink")) {
