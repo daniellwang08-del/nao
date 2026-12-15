@@ -2014,6 +2014,9 @@
       !isNotProtectedButVeteran(t) &&
       !isProtectedYes(t);
 
+    // "Are you a protected veteran?" with plain Yes / No options.
+    const plain = norms.find((x) => x.t === (isVeteran ? "yes" : "no"));
+    if (plain) return plain.raw;
     if (isVeteran) {
       const hit = norms.find((x) => isProtectedYes(x.t)) || norms.find((x) => isNotProtectedButVeteran(x.t));
       return hit ? hit.raw : null;
