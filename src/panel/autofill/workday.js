@@ -1235,9 +1235,14 @@ async function autoAdvanceWorkday(tabId, profile, resumeFile) {
         if (!lastNames.length && /Page Error/i.test((pageV && pageV.alertText) || "") && pageErr) {
           return finishLoop("needs_user", `Workday stopped on ${label}: ${pageErr.slice(0, 200)}`);
         }
+        // NAO never stores a Social Security number: the candidate types it.
+        const ssn = lastNames.filter((n) => /social security|\bssn\b/i.test(n));
+        if (ssn.length && ssn.length === lastNames.length) {
+          return finishLoop("needs_user", `Workday asks for your Social Security number on ${label} ("${ssn[0].slice(0, 80)}"). NAO does not store it: type it on the page, then press Fill again.`);
+        }
         return finishLoop(
           "needs_user",
-          lastNames.length ? `Couldn't resolve on ${label}: ${lastNames.join(", ")}` : `Couldn't advance past ${label} (no fixable errors detected).`
+          lastNames.length ? `Couldn't resolve on ${label}`: ${lastNames.join(", ")}` : `Couldn't advance past ${label} (no fixable errors detected).`
         );
       }
       const afterStep = await tabSend(tabId, { type: "WD_DETECT" }, 0);
