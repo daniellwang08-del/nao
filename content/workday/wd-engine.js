@@ -647,8 +647,8 @@
     if (opts.requestVerify && (page === "signIn" || page === "createAccount")) {
       const link =
         visibleAid("resendVerificationLink") ||
-        actionButton(/request (a |another )?(new )?verification (e-?mail|link)|resend (the )?(verification|activation)/i) ||
-        D.qa("a, button, [role=button], [role=link]").filter(D.isVisible).find((n) => /request a verification email|resend verification/i.test(n.innerText || ""));
+        actionButton(/request (a |another )?(new )?verification (e-?mail|link)|resend (the )?(account )?(verification|activation)/i) ||
+        D.qa("a, button, [role=button], [role=link]").filter(D.isVisible).find((n) => /request a verification email|resend (account )?verification/i.test(n.innerText || ""));
       if (link) {
         D.clickEl(link);
         out.acted = "requestVerify";
