@@ -551,7 +551,10 @@ export async function reachWorkdayForm(tabId, engine, email) {
     if (page === "blocked") {
       return fail("Workday's security check blocked this page (it shows \"Security Check\" with a Support ID). Wait a while or try another network, then press Fill again.");
     }
-    if (!page || page === "loading") {
+    if (page === "loading") {
+      return fail("This Workday page never finished loading (it stayed on the loading dots for minutes). The career site may be down or filtering this network: reload it or try again later, then press Fill again.");
+    }
+    if (!page) {
       // Nothing done yet: the step loop reads the page as before. After a click, an unknown page is not the form.
       if (!actedOnce) return { ok: true };
       return fail("Workday did not open the application or its sign-in page after Apply. Open it yourself, then press Fill again.");
