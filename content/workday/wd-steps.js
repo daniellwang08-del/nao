@@ -4961,6 +4961,13 @@
     throwIfAborted();
     // Wait for the step to finish mounting controls (not merely the first one).
     await waitForStepFormFieldsReady();
+    // My Information can mount Country first and the rest (How Did You Hear, name, address) seconds later: a fill
+    // on that half-drawn page kept a saved draft's answers unchecked. Give it time to finish drawing.
+    const shownFields = () => D.qa('[data-automation-id^="formField-"]').filter(D.isVisible);
+    if (!onlyInvalid && shownFields().length <= 2 && shownFields().some((c) => /formField-country$/.test(c.getAttribute("data-automation-id") || ""))) {
+      for (let i = 0; i < 40 && shownFields().length <= 2; i++) await D.delay(150);
+      if (shownFields().length > 2) await waitForStepFormFieldsReady();
+    }
     await syncPreferredNameToggle(profile);
     const valueByKey = buildValueMap(profile);
     const containers = D.qa('[data-automation-id^="formField-"]').filter(D.isVisible);
