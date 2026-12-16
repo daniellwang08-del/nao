@@ -1242,7 +1242,7 @@ async function autoAdvanceWorkday(tabId, profile, resumeFile) {
         }
         return finishLoop(
           "needs_user",
-          lastNames.length ? `Couldn't resolve on ${label}`: ${lastNames.join(", ")}` : `Couldn't advance past ${label} (no fixable errors detected).`
+          lastNames.length ? `Couldn't resolve on ${label}: ${lastNames.join(", ")}` : `Couldn't advance past ${label} (no fixable errors detected).`
         );
       }
       const afterStep = await tabSend(tabId, { type: "WD_DETECT" }, 0);
