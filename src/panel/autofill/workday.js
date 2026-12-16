@@ -507,6 +507,7 @@ export async function reachWorkdayForm(tabId, engine, email) {
   let wantForgot = false; // next WD_GATE: open Forgot your password?
   let wantCreate = false; // next WD_GATE: Sign In -> Create Account
   let triedCreate = false;
+  let backToJob = false; // reopened the posting after an email link left the job
   let slowLoads = 0; // extra waits for a page still on Workday's loading screen
   let notReady = 0; // rounds an account page showed no button to press yet // Create Account was pressed (or tried after a failed sign-in)
   let triedSignIn = false;
@@ -557,6 +558,14 @@ export async function reachWorkdayForm(tabId, engine, email) {
     if (!page) {
       // Nothing done yet: the step loop reads the page as before. After a click, an unknown page is not the form.
       if (!actedOnce) return { ok: true };
+      // An email link (verify / reset) can land on Candidate Home, signed in but away from the job: go back to it.
+      if ((verified || resetDone) && !backToJob && jobUrl) {
+        backToJob = true;
+        await chrome.tabs.update(tabId, { url: jobUrl }).catch(() => null);
+        await delay(3000);
+        round--;
+        continue;
+      }
       return fail("Workday did not open the application or its sign-in page after Apply. Open it yourself, then press Fill again.");
     }
     const acted = (res && res.acted) || "";
