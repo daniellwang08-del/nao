@@ -4474,6 +4474,15 @@
       const pref = D.norm((profile && profile.howDidYouHear) || "linkedin");
       return !!chosen && /agency|referral|campus|recruiter|search firm/.test(chosen) && !/agency|referral|campus|recruiter|search firm/.test(pref);
     }
+    // A saved start / availability date that is today or already past (Workday rejects it, or it is stale).
+    if (isStartDateLabel(label) && container.querySelector(AID("dateSectionMonth-input"))) {
+      const sec = (id) => parseInt((container.querySelector(AID(id)) || {}).value || "", 10);
+      const m = sec("dateSectionMonth-input"), y = sec("dateSectionYear-input");
+      const dd = container.querySelector(AID("dateSectionDay-input")) ? sec("dateSectionDay-input") : 28;
+      if (!m || !y || !dd) return false;
+      const want = earliestStartDate(profile).split("/").map((x) => parseInt(x, 10));
+      return new Date(y, m - 1, dd) < new Date(want[2], want[0] - 1, want[1] - 6);
+    }
     const trig = listboxTrigger(container);
     const shown = D.norm(trig ? selectDisplayValue(trig) || triggerCurrentValue(trig) || "" : "");
     if (!shown) return false;
@@ -5081,7 +5090,10 @@
           !!c.querySelector(
             'textarea, input[type="text"], input[type="tel"], input[type="email"], input[type="url"], input[type="number"], input:not([type])',
           );
-        if (!(stillInvalid && (simpleList || plainTextInvalid))) {
+        // Workday's date spinbuttons never carry aria-invalid, and a typed date can show in the widget while the
+        // form still says "required". When recovery was asked to fix this date, clear and re-type it.
+        const dateRetry = !!c.querySelector(AID("dateSectionMonth-input"));
+        if (!dateRetry && !(stillInvalid && (simpleList || plainTextInvalid))) {
           record(rep, label || key, true);
           skipLog("onlyInvalid+committed-skip-rewrite", { stillInvalid, simpleList, plainTextInvalid });
           continue;
