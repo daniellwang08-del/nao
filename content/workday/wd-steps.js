@@ -2640,6 +2640,8 @@
       (linkedIn
         ? `For LinkedIn, prefer "Social Media" when that folder exists (LinkedIn is often NOT under Job Boards). `
         : "") +
+      `NEVER pick an agency, search firm, recruiter, employee referral or campus folder: the candidate found ` +
+      `the job on a job board. ` +
       `Otherwise pick the folder that would contain professional job boards / career platforms ` +
       `(Indeed, Glassdoor, ZipRecruiter, Monster, Dice, LinkedIn, etc.), often ` +
       `"Job Boards", "Job Platforms", or "Social Media". Return exact category text from the list.`
@@ -2685,7 +2687,8 @@
       `Pick ONE option from THIS list. Preferred: "${pref}". ` +
       `If missing, pick the closest major professional job board present ` +
       `(LinkedIn, Indeed, Glassdoor, ZipRecruiter, Monster, Dice, etc.). ` +
-      `Avoid referral variants when a direct board exists. Return exact option text.`
+      `If no job board is listed, prefer the company's career site / website / "Other" option. NEVER pick an ` +
+      `agency, search firm, recruiter, employee referral or campus option. Return exact option text.`
     );
   }
 
@@ -3581,6 +3584,40 @@
     return added();
   }
 
+  // "How Did You Hear About Us?": search the preferred source (LinkedIn) across every folder and pick the exact
+  // match. Folder names alone mislead: Morgan Stanley files LinkedIn under "Career Site", and the model picked
+  // "Professional Network or Organization" from the folder list.
+  async function trySourceSearch(multi, want) {
+    const name = String(want || "").replace(/\s+/g, " ").trim();
+    if (!multi || !name) return false;
+    if (promptChosen(multi, name)) return true;
+    const input = await openMultiPrompt(multi);
+    if (!input) return false;
+    let ok = false;
+    try {
+      const chipsBefore = multiChipCount(multi);
+      await clearSkillsSearchInput(input);
+      D.nativeSet(input, name);
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, data: name, inputType: "insertText" }));
+      pressEnter(input);
+      if (await waitForSkillsSearchResults(multi, name, 4500)) {
+        const want = D.norm(name);
+        const rows = promptResultOptions(activeMultiListRoot(multi));
+        const text = (o) => D.norm(o.textContent || "");
+        const match = rows.find((o) => text(o) === want) || rows.find((o) => text(o).startsWith(want + " ") || text(o).startsWith(want + "("));
+        if (match) ok = await commitSkillRow(multi, match, name, chipsBefore);
+      }
+      try {
+        if (WD.aa) WD.aa("source search", { want: name, ok });
+      } catch {}
+    } catch (e) {
+      if (e && e.name === "WDAborted") throw e;
+    }
+    if (!ok) await clearSkillsSearchInput(input).catch(() => {});
+    await closePrompt(multi, input);
+    return ok && (promptChosen(multi, name) || multiChipCount(multi) > 0);
+  }
+
   async function fillOneSkillToken(multi, input, skill) {
     const token = String(skill || "").replace(/\s+/g, " ").trim();
     if (!token) return false;
@@ -4431,6 +4468,12 @@
   function filledConflictsWithProfile(container, label, profile) {
     const e = (profile && profile.eeo) || {};
     const low = String(label || "").toLowerCase();
+    // A saved "How did you hear" that claims an agency / referral / campus channel the candidate never used.
+    if (/how did you hear|how.*hear about|^source$/.test(low)) {
+      const chosen = D.norm(((container.querySelector('[data-automation-id="selectedItem"], [data-automation-id="pill"]') || {}).textContent) || "");
+      const pref = D.norm((profile && profile.howDidYouHear) || "linkedin");
+      return !!chosen && /agency|referral|campus|recruiter|search firm/.test(chosen) && !/agency|referral|campus|recruiter|search firm/.test(pref);
+    }
     const trig = listboxTrigger(container);
     const shown = D.norm(trig ? selectDisplayValue(trig) || triggerCurrentValue(trig) || "" : "");
     if (!shown) return false;
@@ -5198,6 +5241,15 @@
         return;
       }
       if (t.isSource && t.multi) {
+        if (await trySourceSearch(t.multi, sourcePreferredChannel(t.want))) {
+          t.sourceApplied = true;
+          t.localOnly = true;
+          t.options = [];
+          t.portalOptions = [];
+          decisions.harvest += 1;
+          harvestSummary.push({ key: t.key, labelHead: String(t.label).slice(0, 50), options: 0, kind: "source-search", widget: "multi" });
+          return;
+        }
         try {
           if (WD.reportPhase) WD.reportPhase("Reading “How Did You Hear” categories…");
         } catch {}
