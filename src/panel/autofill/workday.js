@@ -692,7 +692,8 @@ export async function reachWorkdayForm(tabId, engine, email) {
     if (page === "signIn" && WD_UNVERIFIED.test((res && res.error) || "")) {
       if (verified) return fail("Workday still asks to verify the email after its link was opened. Sign in on this page, then press Fill again.");
       // Ask for a fresh verification email when the page offers it; otherwise the one Workday just sent.
-      let since = Date.now() / 1000 - 30;
+      // With no way to ask again, an unused verification link from this site in the last day still works.
+      let since = Date.now() / 1000 - 86400;
       const asked = await tabSend(tabId, { type: "WD_GATE", creds, requestVerify: true }, 0).catch(() => null);
       if (asked && asked.acted === "requestVerify") since = Date.now() / 1000 - 15;
       setAutofill({ loopStatus: "Waiting for Workday's verification email…" });
