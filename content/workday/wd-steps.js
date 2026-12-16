@@ -186,7 +186,17 @@
     const g = D.norm(got);
     const w = D.norm(want);
     if (!g || !w) return false;
-    return g === w || g.includes(w) || w.includes(g);
+    return looseTextMatch(g, w);
+  }
+
+  // Equal, or one contains the other. A short side ("no", "yes") must match a whole word, or "no" would match
+  // "I do not wish to answer" and a declined answer would pass for the "No" just picked.
+  function looseTextMatch(a, b) {
+    if (a === b) return true;
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    if (!long.includes(short)) return false;
+    if (short.length >= 4) return true;
+    return new RegExp(`(^|[^a-z0-9])${short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(long);
   }
 
   // True when a multiselect/prompt already has a committed chip/selection.
@@ -1579,7 +1589,7 @@
         const val = (el.getAttribute("data-value") || el.getAttribute("value") || "").trim();
         const t = D.norm(el.textContent);
         if ((choice && choice.id && id === choice.id) || (choice && choice.value && val === choice.value)) return true;
-        if (want && t && (t === want || t.includes(want) || want.includes(t))) return true;
+        if (want && t && looseTextMatch(t, want)) return true;
       }
     } catch {}
     return false;
