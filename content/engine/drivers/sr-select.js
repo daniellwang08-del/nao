@@ -280,7 +280,7 @@
     const input = inputOf(host);
     if (!input) return;
     try {
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+      AF.pressEscape(input, { composed: true });
     } catch {}
     try {
       input.blur();

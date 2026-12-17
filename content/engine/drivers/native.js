@@ -134,7 +134,7 @@
       setTextInput(el, value);
       await new Promise((r) => setTimeout(r, 150));
       try {
-        el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        AF.pressEscape(el);
       } catch {}
       await new Promise((r) => setTimeout(r, 50));
       if (holds()) return true;

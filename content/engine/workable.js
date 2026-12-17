@@ -527,7 +527,8 @@
     const sleep = wbSleep;
     const closePicker = () => {
       try {
-        el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        if (window.__AF && window.__AF.pressEscape) window.__AF.pressEscape(el);
+        else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       } catch {}
     };
     if (el.value === want) return true;

@@ -155,12 +155,14 @@
     let kind = "unknown";
     let step = "";
     if (/Application Submitted/i.test(text)) kind = "submitted";
-    else if (codeInput()) kind = "otp-code";
+    // The method choice can open on top of the code box: choose and Send before typing any code.
     else if (otpMethodDialog()) kind = "otp-method";
+    else if (codeInput()) kind = "otp-code";
     else if (byId("guestFirstName") || byId("guestEmail")) kind = "login";
     else if (button(/^consent\s*&\s*continue$/i)) kind = "consent";
     else if ((step = wizardStep())) kind = step === "Self-Attest & Submit" ? "attest" : "wizard";
     else if (byId("recruitment_jobDescription_apply") || byId("recruitment_jobDescription_candidateApply") || resumeButton()) kind = "posting";
+    else if (/no longer accepting applications|(job|position|posting) (is|has been) (closed|filled|removed)|no longer available/i.test(text)) kind = "gone";
     const challenge = [...document.querySelectorAll('iframe[src*="recaptcha"][src*="bframe"]')].some((f) => {
       const r = f.getBoundingClientRect();
       return r.width > 50 && r.height > 50;
@@ -291,7 +293,8 @@
     const send =
       document.getElementById("recruitment_login_sendOtp") ||
       document.getElementById("recruitment_login_guestLogin") ||
-      [...d.querySelectorAll("button, sdf-button, [role=button]")].find((b) => /^send$/i.test(labelOf(b)));
+      [...d.querySelectorAll("button, sdf-button, [role=button]")].find((b) => /^send$/i.test(labelOf(b))) ||
+      button(/^send( code)?$/i);
     if (!send) return { ok: false, error: "No Send button." };
     const before = stage().key;
     send.click();

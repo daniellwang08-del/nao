@@ -22,6 +22,36 @@
     else AF.drivers.push(driver);
   };
   // Drivers ordered most-specific first (lower priority number wins a match).
+  // A popup dialog holding the form itself (jobs.workable.com's apply modal), not a dropdown's own popup list.
+  AF.formDialog = function formDialog(el) {
+    let d = el && el.closest ? el.closest('[role="dialog"], [aria-modal="true"], dialog[open], .modal') : null;
+    while (d) {
+      if (d.querySelectorAll("input, textarea, select").length > 3) return d;
+      d = d.parentElement && d.parentElement.closest('[role="dialog"], [aria-modal="true"], dialog[open], .modal');
+    }
+    return null;
+  };
+
+  // Collapse an open dropdown. Escape does it, but in a form dialog Escape also closes the dialog and the whole
+  // application with it, so there the dropdown is collapsed by blurring and a click on the dialog's own body.
+  AF.pressEscape = function pressEscape(el, init) {
+    if (!el) return false;
+    const dialog = AF.formDialog(el);
+    if (dialog) {
+      try {
+        el.blur && el.blur();
+      } catch {}
+      try {
+        for (const t of ["mousedown", "mouseup", "click"]) dialog.dispatchEvent(new MouseEvent(t, { bubbles: true }));
+      } catch {}
+      return false;
+    }
+    try {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, ...(init || {}) }));
+    } catch {}
+    return true;
+  };
+
   AF.orderedDrivers = function orderedDrivers() {
     return AF.drivers.slice().sort((a, b) => (a.priority || 100) - (b.priority || 100));
   };

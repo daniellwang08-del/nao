@@ -498,7 +498,7 @@
       if (root && root.closest && root.closest(".modal")) return;
     } catch {}
     try {
-      tgt.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape", code: "Escape" }));
+      AF.pressEscape(tgt);
     } catch {}
     // react-select dismisses on an outside pointer event; Escape alone is often
     // ignored. Fire a full outside click on <body> so the menu reliably closes.

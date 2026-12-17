@@ -957,6 +957,7 @@ export async function prepareAdp(tabId, eng, ctx) {
   for (let hop = 0; hop < 12; hop++) {
     st = (await adpStage(tabId)) || st;
     if (st.kind === "wizard" || st.kind === "attest" || st.kind === "submitted") return { stage: st };
+    if (st.kind === "gone") return { blocked: "This job posting is no longer available (expired, filled or removed)." };
     if (st.challenge) {
       if (!challengeAsked) setAutofill({ runStatus: "ADP shows a quick check (reCAPTCHA). Complete it on the page and autofill continues." });
       challengeAsked = true;
@@ -1107,6 +1108,22 @@ export async function oracleStage(tabId) {
 }
 
 const ORACLE_CODE_WAIT_MS = 150_000;
+const CHALLENGE_WAIT_MS = 180_000;
+
+// A captcha the site put up: ask the candidate to complete it and go on once it is gone (never solved for them).
+async function waitOutChallenge(readStage, site) {
+  setAutofill({ runStatus: `${site} shows a quick check (a puzzle). Complete it on the page and autofill continues.` });
+  const end = Date.now() + CHALLENGE_WAIT_MS;
+  while (Date.now() < end) {
+    await delay(1500);
+    const st = await readStage();
+    if (st && !st.challenge) {
+      setAutofill({ runStatus: null });
+      return st;
+    }
+  }
+  return null;
+}
 
 export async function prepareOracle(tabId, eng, ctx) {
   let st = await oracleStage(tabId);
@@ -1121,6 +1138,12 @@ export async function prepareOracle(tabId, eng, ctx) {
   let sentAt = 0;
   for (let hop = 0; hop < 10; hop++) {
     st = (await oracleStage(tabId)) || st;
+    if (st.challenge) {
+      const solved = await waitOutChallenge(() => oracleStage(tabId), "Oracle");
+      if (!solved) return { blocked: "Oracle is showing a quick check (a puzzle). Complete it on the page, then start autofill again." };
+      st = solved;
+      if (sentAt) sentAt = Date.now();
+    }
     if (st.kind === "flow" || st.kind === "submitted") return { stage: st };
     if (st.kind === "already-applied") return { blocked: "You already applied for this job (Oracle says so on the page)." };
     if (st.kind === "gone") return { blocked: "This job posting is no longer available (expired, filled or removed)." };
@@ -1137,6 +1160,8 @@ export async function prepareOracle(tabId, eng, ctx) {
       const r = await tabSend(tabId, { type: "AF_ORC_EMAIL", email }, 0);
       debugLog("[autofill] Oracle email gate:", r);
       if (!r || !r.ok) {
+        const now = await oracleStage(tabId);
+        if (now && now.challenge) continue; // the check opened after Next: wait it out at the top of the loop
         const errs = (r && r.stage && r.stage.errors) || [];
         return { blocked: (r && r.error) || errs[0] || 'Enter your email, tick "I agree with the terms and conditions" and click Next, then start autofill again.' };
       }

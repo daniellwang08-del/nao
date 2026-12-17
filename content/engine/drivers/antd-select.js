@@ -55,7 +55,7 @@
   async function close(root) {
     const input = comboInput(root);
     if (input && isOpen(root)) {
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+      AF.pressEscape(input);
       await waitUntil(() => !isOpen(root), 800, 60);
     }
     try {

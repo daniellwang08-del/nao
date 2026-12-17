@@ -471,8 +471,14 @@
     else if (blocks().length || nextButton() || submitButton()) kind = "flow";
     else if ([...document.querySelectorAll("button.apply-now-button, .apply-now-button")].some((b) => shown(b))) kind = "posting";
     const importInput = profileImportInput();
+    // A visible captcha challenge (hCaptcha on the email gate): the candidate completes it, the run then goes on.
+    const challenge = [...document.querySelectorAll('iframe[src*="hcaptcha"], iframe[src*="recaptcha"][src*="bframe"], iframe[title*="challenge" i]')].some((f) => {
+      const r = f.getBoundingClientRect();
+      return r.width > 100 && r.height > 100 && getComputedStyle(f).visibility !== "hidden";
+    });
     return {
       kind,
+      challenge,
       section: sec.number,
       sections: sec.total,
       title: sec.title,

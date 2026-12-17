@@ -280,6 +280,17 @@ export async function startAutofill({ tab: targetTab = null, headless = false, r
       }
       setAutofill({ runStatus: null });
     }
+    // ADP: the posting page has no form; Apply, consent, the sign-in details and the emailed code come first. Walk
+    // them before discovery (the run calls prepareAdp again and finds the wizard open), or discovery finds nothing.
+    if (engine.platform === "adp") {
+      setState({ autofill: { ...emptyAutofill(), active: true, discovering: true, tabId: tab.id, engine } });
+      const gate = await prepareAdp(tab.id, engine, { needsUser: [] });
+      if (gate.blocked) {
+        setAutofill({ discovering: false, runStatus: null, error: gate.blocked });
+        return { ok: false, error: gate.blocked };
+      }
+      setAutofill({ runStatus: null });
+    }
     // Auto-discovery engines (Greenhouse): select the page's single application
     // container and fill it automatically - no manual field tagging.
     if (engine.autoDiscover) {
@@ -1183,6 +1194,12 @@ async function fillCurrentPage(tabId, eng, ctx, isFirstPage) {
       writeResults = split.results;
       writeFiles = split.files;
       if (split.pending) workableResumePending = split.pending;
+      // Typed answers to write again after the resume goes on last: Workable's resume import can reset the
+      // personal fields (name, email, phone) it fills from the file, blanking what was already written.
+      const typed = (writeResults || [])
+        .map((r) => ({ handle: r.handle, controls: (r.controls || []).filter((c) => c && !c.option && !c.needs_user && c.value) }))
+        .filter((r) => r.controls.length);
+      ctx.workableReapply = [...(ctx.workableReapply || []), ...typed];
     }
     if (isBreezy) {
       const split = splitLeverResumeWrite(results, files);
@@ -1404,6 +1421,11 @@ async function fillCurrentPage(tabId, eng, ctx, isFirstPage) {
     const cid = workableResumePending.cid;
     if (res.uploaded) {
       markFileControlAttached(ctx, cid);
+      if (ctx.workableReapply && ctx.workableReapply.length) {
+        setAutofill({ runStatus: "Restoring fields after resume parse…" });
+        await delay(1500);
+        await writeAndWait(tabId, ctx.workableReapply, {});
+      }
       await commitPrefilled(tabId);
     } else {
       ctx.needsUser = ctx.needsUser.filter((x) => x.cid !== cid);
