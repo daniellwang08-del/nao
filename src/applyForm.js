@@ -29,7 +29,8 @@ export const GONE_TEXT =
   "no longer (available|accepting (applications|candidates)|open|active|exists|posted|listed|being accepted)|" +
   "(job|position|posting|vacancy|opening|requisition|listing) (has )?(expired|been filled|been closed|been removed|been archived|is closed|is expired|is filled)|" +
   "(page|job|position) (could not|couldn'?t|cannot|can'?t) be found|(page|job|position|posting) not found|" +
-  "couldn'?t find (anything|the page|that page|the job|this job|that job)|(page|job|position|posting) (doesn'?t|does not) exist|" +
+  "couldn'?t find (anything|the page|that page|the job|this job|that job|the posting|that posting|the position)|" +
+  "(job|position|posting|role) is currently not (open|accepting)|currently not open for applications|(page|job|position|posting) (doesn'?t|does not) exist|" +
   "applications? (are |is )?(now )?closed|not accepting (applications|candidates)|^404\\b|\\b404 (error|not found)|error 404|" +
   "you'?ve gone too far|^closed ?: ?[a-z]+ \\d{1,2},? \\d{4}$|(job|position|posting|role)s? (you('re| are) looking for )?may have (closed|expired|been (filled|removed|closed))|(hiring|recruiting|position|job|posting|requisition)( for this (job|position|role))? (has been put|is( currently)?) on hold";
 // Where job boards send a dead posting: Greenhouse back to the board with
@@ -63,6 +64,20 @@ export function postingRedirectedAway(jobUrl, pageUrl) {
     page = new URL(pageUrl);
   } catch {
     return false;
+  }
+  // Sent up to a parent page of the posting on the same site (Comeet: /jobs/acme/86.005/engineer/EB.470 ->
+  // /jobs/acme/86.005, the company's job list), apart from dropping a trailing /apply.
+  const segs = (u) => u.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p).toLowerCase());
+  const js = segs(job);
+  const ps = segs(page);
+  if (
+    job.hostname === page.hostname &&
+    ps.length >= 1 &&
+    ps.length < js.length &&
+    ps.every((p, i) => p === js[i]) &&
+    !js.slice(ps.length).every((p) => /^(apply|application|applications)$/.test(p))
+  ) {
+    return true;
   }
   const ids = job.pathname.split("/").map((p) => decodeURIComponent(p)).filter((p) => POSTING_ID_RE.test(p));
   if (!ids.length) return false;

@@ -692,7 +692,17 @@ test("a closed posting that redirects to the job list or company site is recogni
   const { postingRedirectedAway } = await import("../src/applyForm.js");
   assert.equal(postingRedirectedAway("https://ats.rippling.com/anaconda/jobs/d07a4b9b-bfd5-4cd7-85e9-dcde11f6d5d4", "https://www.anaconda.com/about-us/careers"), true);
   assert.equal(postingRedirectedAway("https://coventek.bamboohr.com/careers/706", "https://coventek.bamboohr.com/careers"), true);
+  // Comeet sends a closed posting up to the company's job list.
+  assert.equal(postingRedirectedAway("https://www.comeet.com/jobs/dealhub/86.005/backend-software-engineer/EB.470", "https://www.comeet.com/jobs/dealhub/86.005"), true);
+  assert.equal(postingRedirectedAway("https://jobs.example.com/acme/jobs/42/apply", "https://jobs.example.com/acme/jobs/42"), false);
   assert.equal(postingRedirectedAway("https://jobs.jobvite.com/amerisavecareers/job/o35FAfw7?x=1", "https://apply.workable.com/amerisave/"), true);
   assert.equal(postingRedirectedAway("https://internetsociety.bamboohr.com/careers/356", "https://internetsociety.bamboohr.com/careers/356?a=1"), false);
   assert.equal(postingRedirectedAway("https://careers.example.com/apply", "https://other.example.com/"), false);
+});
+
+test("TriNet and Dover closed-posting pages read as gone", async () => {
+  const { isGoneText } = await import("../src/applyForm.js");
+  assert.equal(isGoneText("This job is currently not open for applications. Would you like to see our other open positions?"), true);
+  assert.equal(isGoneText("Hmm... we couldn't find the posting you're looking for. It may have been filled, paused or closed."), true);
+  assert.equal(isGoneText("Apply for this job"), false);
 });
