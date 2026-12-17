@@ -347,6 +347,16 @@ export function probeApplyPage(rules, act) {
       // A status banner sits above the description, so the top of a long page counts too.
       gone = body.length > 0 && (body.length < 1500 ? goneRe.test(body) : goneRe.test(body.slice(0, 600)));
     }
+    if (!gone) {
+      // A short standalone status line anywhere (TriNet puts "This job is currently not open for applications." in a
+      // sidebar after the description). Only unmistakable wording, so description lines never count.
+      const strict = /^(this )?(job|position|posting|role) is (currently )?not open for applications\.?$|^(we are |we're )?no longer accepting applications( for this (job|position|role))?\.?$|^applications are (now )?closed\.?$/;
+      const leaves = Array.from(document.querySelectorAll("p, div, span, li")).filter((e) => !e.childElementCount && visible(e));
+      gone = leaves.some((e) => {
+        const t = norm(text(e));
+        return t.length < 120 && strict.test(t);
+      });
+    }
   }
   const base = account ? { ready, fields, gone, account } : { ready, fields, gone };
   if (gate) base.gate = gate;

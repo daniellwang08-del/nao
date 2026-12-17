@@ -244,6 +244,19 @@ test("a not-found page without a form reports gone", () => {
   assert.equal(probeApplyPage(RULES, false).gone, true);
 });
 
+test("a closed notice in a sidebar after a long description reports gone (TriNet)", () => {
+  page({ href: "https://app.trinethire.com/companies/1-acme/jobs/2-engineer" });
+  globalThis.document.title = "Engineer";
+  const note = el("div", { text: "This job is currently not open for applications." });
+  const line = el("p", { text: "This position is not open to visa sponsorship." });
+  globalThis.document.querySelectorAll = (sel) => (sel.startsWith("input:not") ? [] : sel === "p, div, span, li" ? [line, note] : []);
+  globalThis.document.body = { innerText: "Engineer ".repeat(300) + "This job is currently not open for applications." };
+  assert.equal(probeApplyPage(RULES, false).gone, true);
+  globalThis.document.querySelectorAll = (sel) => (sel.startsWith("input:not") ? [] : sel === "p, div, span, li" ? [line] : []);
+  globalThis.document.body = { innerText: "Engineer ".repeat(300) + "This position is not open to visa sponsorship." };
+  assert.equal(probeApplyPage(RULES, false).gone, false);
+});
+
 test("a form page is never gone even if it mentions closing dates", () => {
   page({ fields: applicationFields() });
   globalThis.document.title = "Applications closed on Friday? No, apply now";
