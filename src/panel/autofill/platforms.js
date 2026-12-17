@@ -1163,7 +1163,9 @@ export async function prepareOracle(tabId, eng, ctx) {
         const now = await oracleStage(tabId);
         if (now && now.challenge) continue; // the check opened after Next: wait it out at the top of the loop
         const errs = (r && r.stage && r.stage.errors) || [];
-        return { blocked: (r && r.error) || errs[0] || 'Enter your email, tick "I agree with the terms and conditions" and click Next, then start autofill again.' };
+        if (r && r.error) return { blocked: r.error };
+        if (errs.length) return { blocked: `Oracle did not accept the email step: "${errs[0]}" Click Next on the page (or try again in a few minutes), then start autofill again.` };
+        return { blocked: 'Enter your email, tick "I agree with the terms and conditions" and click Next, then start autofill again.' };
       }
     } else if (st.kind === "pin") {
       const res = await enterOracleCode(tabId, company, sentAt || Date.now() - 120_000);

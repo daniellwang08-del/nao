@@ -454,6 +454,12 @@
     for (const e of scope.querySelectorAll(".apply-flow-pagination__error-message, .profile-inline-validation, .apply-flow-profile-import__validation")) {
       if (shown(e)) push(textOf(e));
     }
+    // Oracle's own error toast after a step ("Something went wrong. Try again later.").
+    if (scope === document) {
+      for (const e of document.querySelectorAll('[role="alert"], .notifications .notification, [class*="notification--error"], [class*="toast"]')) {
+        if (shown(e) && /wrong|error|try again|failed|unable/i.test(textOf(e))) push(textOf(e));
+      }
+    }
     return out.slice(0, 15);
   }
 
